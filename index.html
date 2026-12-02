@@ -93,6 +93,14 @@
   .dot { width: 8px; height: 8px; border-radius: 50%; background: #4bce97; }
   .dot.saving { background: #f5cd47; }
   .dot.error { background: #f87168; }
+  /* Not green = whole button colored (saving stays yellow for at least SAVING_MIN_MS, see setStatus) */
+  .dbstatus { transition: background-color .15s; }
+  .dbstatus.st-saving { background: #f5cd47; color: #172b4d; }
+  .dbstatus.st-offline { background: #f5cd47; color: #172b4d; }
+  .dbstatus.st-error { background: #f87168; color: #1d0907; font-weight: 600; }
+  .dbstatus.st-saving:hover, .dbstatus.st-offline:hover { background: #e2b203; }
+  .dbstatus.st-error:hover { background: #e2483d; }
+  .dbstatus[class*="st-"] .dot { box-shadow: 0 0 0 1.5px #172b4d; }
 
   /* ---------- Board ---------- */
   .board {
@@ -303,6 +311,26 @@
     position: fixed; inset: 0; z-index: 100; background: #030404b3; display: flex; align-items: flex-start; justify-content: center;
     padding: 64px 16px; overflow-y: auto;
   }
+  .dash-foot { grid-column: 1 / -1; display: flex; justify-content: center; margin-top: 12px; }
+  .log-btn {
+    padding: 8px 16px; border-radius: 8px; background: var(--surface); color: var(--text-strong); font-weight: 600;
+    box-shadow: 0 0 0 1px var(--border);
+  }
+  .log-btn:hover { background: var(--subtle-hover); }
+  .dialog.log-dialog { width: 90vw; max-width: 90vw; }
+  .log-text {
+    margin: 0; max-height: 72vh; overflow: auto; white-space: nowrap;
+    font: 12px/1.5 Consolas, 'Courier New', monospace; color: var(--text);
+    background: var(--input-bg); border-radius: 8px; padding: 0 12px 12px; user-select: text;
+  }
+  .log-table { border-collapse: collapse; min-width: 100%; }
+  .log-table th, .log-table td { text-align: left; padding: 3px 16px 3px 0; white-space: nowrap; vertical-align: top; }
+  .log-table th { position: sticky; top: 0; background: var(--input-bg); color: var(--text-strong); padding-top: 12px; border-bottom: 1px solid var(--border); }
+  .log-table td:first-child { color: var(--muted); }
+  .log-table tbody tr:hover { background: var(--subtle-hover); }
+  .overlay.save-fail { z-index: 1000; background: #3a0d0bd9; }
+  .save-fail .dialog { box-shadow: 0 0 0 3px #f87168; }
+  .save-fail h1 { color: #f87168; }
   .dialog { background: var(--surface); color: var(--text); border-radius: 12px; padding: 20px 24px; width: 100%; max-width: 560px; position: relative; box-shadow: 0 0 0 1px var(--border); }
   .dialog h1 { font-size: 20px; margin: 0 0 8px; color: var(--text-strong); }
   .dialog .close { position: absolute; right: 10px; top: 10px; }
@@ -338,15 +366,15 @@
   .connect-msg { color: var(--muted); }
   .connect-msg b { color: var(--text-strong); }
   .connect-err { color: var(--danger); margin-top: 10px; }
-  #oneDrive { z-index: 110; }
-  #oneDrive .dialog { max-width: 480px; }
-  #oneDrive .warn-icon {
+  #oneDrive, #offline { z-index: 110; }
+  #oneDrive .dialog, #offline .dialog { max-width: 480px; }
+  #oneDrive .warn-icon, #offline .warn-icon {
     display: flex; align-items: center; justify-content: center; width: 64px; height: 64px; margin: 4px auto 12px;
     border-radius: 50%; color: var(--danger); background: color-mix(in srgb, var(--danger) 18%, transparent);
   }
-  #oneDrive h1 { text-align: center; }
-  #oneDrive p { text-align: center; color: var(--text); line-height: 1.5; margin: 0 0 10px; }
-  #oneDrive p b { color: var(--text-strong); }
+  #oneDrive h1, #offline h1 { text-align: center; }
+  #oneDrive p, #offline p { text-align: center; color: var(--text); line-height: 1.5; margin: 0 0 10px; }
+  #oneDrive p b, #offline p b { color: var(--text-strong); }
   .ack-btn {
     flex: 1; padding: 10px 14px; border-radius: 6px; font-weight: 600;
     background: var(--subtle); color: var(--muted); cursor: not-allowed;
@@ -524,7 +552,7 @@
 <body>
 
 <header class="topbar">
-  <div class="brand">Commandocentrum<span class="version">v1.3</span></div>
+  <div class="brand">Commandocentrum<span class="version">v1.4</span></div>
   <div class="search">
     <input id="search" type="text" placeholder="Zoek kaarten…  ( / )" autocomplete="off">
     <svg viewBox="0 0 24 24"><path d="M10 2a8 8 0 0 1 6.32 12.9l5.39 5.4-1.41 1.4-5.4-5.39A8 8 0 1 1 10 2zm0 2a6 6 0 1 0 0 12 6 6 0 0 0 0-12z"/></svg>
@@ -630,6 +658,39 @@
   </div>
 </div>
 
+<div id="logView" class="overlay hidden">
+  <div class="dialog log-dialog">
+    <button class="icon-btn close" id="logClose" title="Sluiten">✕</button>
+    <h1>Logoverzicht</h1>
+    <div class="meta" id="logCount"></div>
+    <div id="logText" class="log-text"></div>
+  </div>
+</div>
+
+<div id="offline" class="overlay hidden">
+  <div class="dialog">
+    <div class="warn-icon"><svg viewBox="0 0 24 24" width="40" height="40"><path fill="currentColor" d="M12 2.5 1 21.5h22L12 2.5zm0 4.2 7.6 13.1H4.4L12 6.7z"/><path fill="currentColor" d="M11 10h2v5h-2zm0 6.5h2v2h-2z"/></svg></div>
+    <h1>Opgeslagen op je pc, maar geen internet</h1>
+    <p>Je wijziging is <b>succesvol opgeslagen</b> in het bestand op je pc (<b id="offlineFile"></b>).</p>
+    <p><span id="offlineWhy"></span> Daardoor kan OneDrive het bestand waarschijnlijk <b>niet synchroniseren</b>.</p>
+    <p>Je kan gewoon verder werken. Zodra je weer online bent, synchroniseert OneDrive vanzelf. Werk intussen niet in hetzelfde bestand op een andere pc, anders krijg je conflicten.</p>
+    <div class="dialog-foot" style="justify-content:flex-end">
+      <button class="primary" id="offlineOk">Oké, begrepen</button>
+    </div>
+  </div>
+</div>
+
+<div id="saveFail" class="overlay save-fail hidden">
+  <div class="dialog">
+    <h1>⚠ Opslaan in bestand mislukt</h1>
+    <p id="saveFailMsg"></p>
+    <div class="connect-err" id="saveFailErr"></div>
+    <div class="dialog-foot" style="justify-content:flex-end">
+      <button class="primary" id="saveFailRetry">Opnieuw proberen / verbinden</button>
+    </div>
+  </div>
+</div>
+
 <div id="oneDrive" class="overlay hidden">
   <div class="dialog">
     <div class="warn-icon"><svg viewBox="0 0 24 24" width="40" height="40"><path fill="currentColor" d="M12 2.5 1 21.5h22L12 2.5zm0 4.2 7.6 13.1H4.4L12 6.7z"/><path fill="currentColor" d="M11 10h2v5h-2zm0 6.5h2v2h-2z"/></svg></div>
@@ -717,6 +778,7 @@ function templateState() {
 function normalize(s) {
   if (!s || !Array.isArray(s.lists)) throw new Error('Ongeldig bestandsformaat');
   s.version = 1;
+  s.log = Array.isArray(s.log) ? s.log.filter(x => typeof x === 'string') : [];
   for (const l of s.lists) {
     l.id ||= uid(); l.title ??= 'Lijst'; l.color ??= null; l.moveTarget = !!l.moveTarget; l.spaceAfter = l.spaceAfter === true ? 1 : Math.max(0, Math.min(3, Math.round(+l.spaceAfter) || 0)); l.collapsed = !!l.collapsed;
     l.cards = Array.isArray(l.cards) ? l.cards : [];
@@ -777,41 +839,269 @@ async function idbSet(k, v) {
   return new Promise((res, rej) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = res; t.onerror = () => rej(t.error); });
 }
 
-let saveTimer = null, saving = false, dirty = false;
-function save() {
-  try { localStorage.setItem(CACHE_KEY, JSON.stringify(state)); } catch {}
-  if (useLocalOnly) { setStatus('ok'); return; }
+// The data file is the single source of truth. Only browser-only mode (browsers without
+// file access) keeps data in localStorage. A failed file save blocks the app until it succeeds.
+let saveTimer = null, retryTimer = null, saving = false, dirty = false, saveFailedAt = null;
+// quiet: background write (log lines only) — no yellow "saving" flash; failures still turn red
+function save(skipLog, quiet) {
+  if (!skipLog) scheduleLog();
+  if (useLocalOnly) { try { localStorage.setItem(CACHE_KEY, JSON.stringify(state)); } catch {} if (!quiet) setStatus('ok'); return; }
   dirty = true;
-  setStatus('saving');
+  if (!quiet) setStatus('saving');
   clearTimeout(saveTimer);
   saveTimer = setTimeout(flush, 150);
 }
 async function flush() {
   if (saving || !dirty || !fileHandle) return;
   saving = true; dirty = false;
+  clearTimeout(retryTimer);
   try {
+    const text = JSON.stringify(state, null, 1);
     const w = await fileHandle.createWritable();
-    await w.write(JSON.stringify(state, null, 1));
+    await w.write(text);
     await w.close();
+    // Read back to make sure the write really landed in the file.
+    const back = await (await fileHandle.getFile()).text();
+    if (back !== text) throw new Error('Het bestand bevat na het opslaan niet de juiste gegevens.');
+    if (saveFailedAt) hideSaveFail();
+    checkNet(true);
   } catch (e) {
     dirty = true;
     console.error(e);
-    setStatus('error');
+    showSaveFail(e);
   }
   saving = false;
-  if (dirty) setTimeout(flush, 500); else setStatus('ok');
+  if (dirty) retryTimer = setTimeout(flush, saveFailedAt ? 3000 : 150);
+  else setStatus('ok');
 }
-window.addEventListener('beforeunload', e => { if (dirty || saving) { flush(); e.preventDefault(); e.returnValue = ''; } });
 
+/* ---------- Connectivity: saved locally, but can OneDrive sync? ---------- */
+// navigator.onLine is only false without any network; "network but no internet" needs a real
+// request. The probe loads Microsoft's site icon (no data of ours is sent); any answer = online.
+const NET_PROBE = 'https://www.microsoft.com/favicon.ico';
+let netState = 'ok', netBusy = false, netLastCheck = 0, netTimer = null, offlineWarned = false; // netState: ok | nonet | nointernet
+async function probeNet() {
+  if (!navigator.onLine) return 'nonet';
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 5000);
+  try { await fetch(NET_PROBE + '?t=' + Date.now(), { mode: 'no-cors', cache: 'no-store', signal: ctl.signal }); return 'ok'; }
+  catch { return navigator.onLine ? 'nointernet' : 'nonet'; }
+  finally { clearTimeout(t); }
+}
+async function checkNet(afterSave) {
+  if (netBusy || useLocalOnly) return;
+  if (afterSave && netState === 'ok' && navigator.onLine && Date.now() - netLastCheck < 15000) return; // checked recently
+  netBusy = true;
+  const s = await probeNet();
+  netBusy = false; netLastCheck = Date.now();
+  setNet(s, afterSave);
+}
+function setNet(s, afterSave) {
+  const changed = s !== netState;
+  netState = s;
+  if (s === 'ok') {
+    offlineWarned = false; clearInterval(netTimer); netTimer = null; hideOffline();
+  } else {
+    if (!netTimer) netTimer = setInterval(() => checkNet(false), 20000); // notice when we're back online
+    if (afterSave && !offlineWarned) { offlineWarned = true; showOffline(s); } // once per offline period
+  }
+  if (changed) setStatus(lastStatus);
+}
+function showOffline(s) {
+  $('#offlineWhy').textContent = s === 'nonet'
+    ? 'Je bent niet verbonden met een netwerk (geen wifi of kabel).'
+    : 'Je bent wel verbonden met een netwerk, maar er is geen internettoegang.';
+  $('#offlineFile').textContent = fileHandle ? fileHandle.name : 'het databestand';
+  $('#offline').classList.remove('hidden');
+  $('#offlineOk').focus();
+}
+function hideOffline() { $('#offline').classList.add('hidden'); }
+$('#offlineOk').onclick = hideOffline;
+window.addEventListener('offline', () => setNet('nonet', false));
+window.addEventListener('online', () => checkNet(false));
+
+const saveFail = $('#saveFail');
+function showSaveFail(e) {
+  if (!saveFailedAt) saveFailedAt = new Date();
+  const t = saveFailedAt.toLocaleTimeString('nl-BE', { hour: '2-digit', minute: '2-digit' });
+  $('#saveFailMsg').innerHTML = 'Je wijzigingen sinds <b>' + t + '</b> staan <b>NIET</b> in <b>' + esc(fileHandle ? fileHandle.name : 'het databestand') +
+    '</b>. Sluit de app niet. Bewerken is geblokkeerd tot opslaan weer lukt (automatisch nieuwe poging om de paar seconden).';
+  $('#saveFailErr').textContent = e && e.message ? 'Fout: ' + e.message : '';
+  setStatus('error');
+  if (saveFail.classList.contains('hidden')) { saveFail.classList.remove('hidden'); $('#saveFailRetry').focus(); }
+}
+function hideSaveFail() { saveFailedAt = null; saveFail.classList.add('hidden'); }
+$('#saveFailRetry').onclick = async () => {
+  try {
+    if (await fileHandle.queryPermission({ mode: 'readwrite' }) !== 'granted' &&
+        await fileHandle.requestPermission({ mode: 'readwrite' }) !== 'granted') {
+      $('#saveFailErr').textContent = 'Toestemming geweigerd.'; return;
+    }
+  } catch (e) { $('#saveFailErr').textContent = 'Fout: ' + e.message; return; }
+  dirty = true;
+  flush();
+};
+// Block keyboard shortcuts / typing in the board while saving is broken.
+document.addEventListener('keydown', e => {
+  if (saveFailedAt && !saveFail.contains(e.target)) { e.preventDefault(); e.stopImmediatePropagation(); }
+}, true);
+window.addEventListener('beforeunload', e => {
+  if (logTimer && commitLog()) save(true, true);
+  if (dirty || saving) { flush(); e.preventDefault(); e.returnValue = ''; }
+});
+document.addEventListener('visibilitychange', () => { if (document.hidden && logTimer && commitLog()) save(true, true); });
+
+/* ================= Change log (append-only) ================= */
+// Every change is written as one plain-text line in state.log (stored in the data file).
+// Lines are only ever appended, never changed or removed. Changes are detected by comparing
+// snapshots, grouped per 1.5s of quiet (so typing a title gives one line, not one per key).
+const LOG_DELAY = 1500;
+let logSnap = null, logTimer = null;
+function snapState(s) {
+  const lists = [], cards = new Map();
+  s.lists.forEach(l => {
+    lists.push({ id: l.id, title: l.title, color: l.color || null, space: l.spaceAfter || 0, col: !!l.collapsed, mt: !!l.moveTarget });
+    l.cards.forEach((c, i) => cards.set(c.id, { list: l.id, i, text: c.text || '', desc: c.desc || '', color: c.color || null, linked: !!c.linked, sep: c.type === 'separator' }));
+  });
+  return { lists, cards };
+}
+function resetLogSnap() { clearTimeout(logTimer); logTimer = null; logSnap = snapState(state); }
+function scheduleLog() { clearTimeout(logTimer); logTimer = setTimeout(() => { if (commitLog()) save(true, true); }, LOG_DELAY); }
+const oneLine = (s, max = 80) => { s = String(s).replace(/\s*\n\s*/g, ' ⏎ ').trim(); return '"' + (s.length > max ? s.slice(0, max) + '…' : s) + '"'; };
+const pad2 = n => String(n).padStart(2, '0');
+function logStamp(d = new Date()) {
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+}
+// Indexes (into seq) that form a longest increasing run: those items kept their relative order
+function lisKeep(seq) {
+  const tails = [], prev = new Array(seq.length);
+  seq.forEach((v, i) => {
+    let lo = 0, hi = tails.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (seq[tails[m]] < v) lo = m + 1; else hi = m; }
+    prev[i] = lo ? tails[lo - 1] : -1;
+    tails[lo] = i;
+  });
+  const keep = new Set();
+  for (let i = tails.length ? tails[tails.length - 1] : -1; i >= 0; i = prev[i]) keep.add(i);
+  return keep;
+}
+function diffSnaps(a, b) {
+  const out = [];
+  const aL = new Map(a.lists.map(l => [l.id, l])), bL = new Map(b.lists.map(l => [l.id, l]));
+  const lt = id => oneLine((bL.get(id) || aL.get(id))?.title ?? '?', 50);
+  const cardName = c => c.sep ? 'scheidingslijn' : 'kaart ' + oneLine(c.text);
+  // Lists
+  for (const l of a.lists) if (!bL.has(l.id)) {
+    const n = [...a.cards.values()].filter(c => c.list === l.id && !c.sep).length;
+    out.push(`Lijst verwijderd: ${oneLine(l.title, 50)} (met ${n} kaart${n === 1 ? '' : 'en'})`);
+  }
+  for (const l of b.lists) if (!aL.has(l.id)) out.push(`Lijst aangemaakt: ${oneLine(l.title, 50)} (positie ${b.lists.indexOf(l) + 1})`);
+  for (const l of b.lists) {
+    const o = aL.get(l.id); if (!o) continue;
+    if (o.title !== l.title) out.push(`Lijst hernoemd: ${oneLine(o.title, 50)} → ${oneLine(l.title, 50)}`);
+    if (o.color !== l.color) out.push(`Lijstkleur gewijzigd: ${lt(l.id)} (${o.color || 'standaard'} → ${l.color || 'standaard'})`);
+    if (o.space !== l.space) out.push(`Extra ruimte rechts gewijzigd: ${lt(l.id)} (${o.space} → ${l.space})`);
+    if (o.col !== l.col) out.push(`Lijst ${l.col ? 'ingeklapt' : 'uitgeklapt'}: ${lt(l.id)}`);
+    if (o.mt !== l.mt) out.push(`"Verplaats naar" ${l.mt ? 'aangezet' : 'uitgezet'} voor lijst ${lt(l.id)}`);
+  }
+  const common = b.lists.filter(l => aL.has(l.id));
+  const aIdx = new Map(a.lists.map((l, i) => [l.id, i]));
+  const keepL = lisKeep(common.map(l => aIdx.get(l.id)));
+  common.forEach((l, k) => { if (!keepL.has(k)) out.push(`Lijst verplaatst: ${lt(l.id)} (positie ${aIdx.get(l.id) + 1} → ${b.lists.indexOf(l) + 1})`); });
+  // Cards
+  for (const [id, c] of a.cards) if (!b.cards.has(id) && bL.has(c.list)) out.push(`${c.sep ? 'Scheidingslijn' : 'Kaart'} verwijderd uit ${lt(c.list)}${c.sep ? '' : ': ' + oneLine(c.text)}${c.desc ? ' (beschrijving: ' + oneLine(c.desc, 200) + ')' : ''}`);
+  for (const [id, c] of b.cards) if (!a.cards.has(id)) out.push(`${c.sep ? 'Scheidingslijn' : 'Kaart'} aangemaakt in ${lt(c.list)} (positie ${c.i + 1})${c.sep ? '' : ': ' + oneLine(c.text)}`);
+  for (const [id, c] of b.cards) {
+    const o = a.cards.get(id); if (!o) continue;
+    if (o.list !== c.list) out.push(`Kaart verplaatst: ${cardName(c)} van ${lt(o.list)} naar ${lt(c.list)} (positie ${c.i + 1})`);
+    if (o.text !== c.text) out.push(`Kaarttekst gewijzigd in ${lt(c.list)}: ${oneLine(o.text)} → ${oneLine(c.text)}`);
+    if (o.desc !== c.desc) out.push(`Beschrijving gewijzigd van ${cardName(c)}: ${o.desc ? oneLine(o.desc, 200) : '(leeg)'} → ${c.desc ? oneLine(c.desc, 200) : '(leeg)'}`);
+    if (o.color !== c.color) out.push(`Kaartkleur gewijzigd: ${cardName(c)} (${o.color || 'geen'} → ${c.color || 'geen'})`);
+    if (o.linked !== c.linked) out.push(`${cardName(c)} ${c.linked ? 'gekoppeld aan de kaart erboven' : 'ontkoppeld'} in ${lt(c.list)}`);
+  }
+  // Reordered within the same list (cards that only shifted because others moved are not logged)
+  for (const l of b.lists) {
+    const stay = [...b.cards].filter(([id, c]) => c.list === l.id && a.cards.get(id)?.list === l.id).sort((x, y) => x[1].i - y[1].i);
+    const keep = lisKeep(stay.map(([id]) => a.cards.get(id).i));
+    stay.forEach(([id, c], k) => { if (!keep.has(k)) out.push(`Kaart verschoven binnen ${lt(l.id)}: ${cardName(c)} (positie ${a.cards.get(id).i + 1} → ${c.i + 1})`); });
+  }
+  return out;
+}
+// Adds lines for everything that changed since the last snapshot; true if anything was added
+function commitLog() {
+  clearTimeout(logTimer); logTimer = null;
+  try {
+    const now = snapState(state);
+    if (!logSnap) { logSnap = now; return false; }
+    const msgs = diffSnaps(logSnap, now);
+    logSnap = now;
+    if (!msgs.length) return false;
+    const t = logStamp();
+    if (!Array.isArray(state.log)) state.log = [];
+    for (const m of msgs) state.log.push(t + ' | ' + m);
+    return true;
+  } catch (e) { console.error('Log mislukt', e); return false; }
+}
+function addLogLine(msg) {
+  if (!Array.isArray(state.log)) state.log = [];
+  state.log.push(logStamp() + ' | ' + msg);
+}
+
+// Log overview: opened from the button at the bottom of the dashboard (newest on top)
+const logView = $('#logView');
+// Capture phase: Esc closes the log first, without also closing the dashboard behind it
+window.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (!$('#offline').classList.contains('hidden')) { e.preventDefault(); e.stopImmediatePropagation(); hideOffline(); }
+  else if (!logView.classList.contains('hidden')) { e.preventDefault(); e.stopImmediatePropagation(); logView.classList.add('hidden'); }
+}, true);
+function openLog() {
+  if (logTimer && commitLog()) save(true, true);
+  const lines = (state.log || []).slice().reverse();
+  $('#logCount').textContent = lines.length + ' regel' + (lines.length === 1 ? '' : 's') + ' · nieuwste bovenaan';
+  // "stamp | Actie: details" → three columns; lines without "Actie:" keep everything in the action column
+  const rows = lines.map(line => {
+    const sep = line.indexOf(' | ');
+    const stamp = sep < 0 ? '' : line.slice(0, sep), msg = sep < 0 ? line : line.slice(sep + 3);
+    const c = msg.indexOf(': ');
+    const [act, det] = c > 0 && !msg.slice(0, c).includes('"') ? [msg.slice(0, c), msg.slice(c + 2)] : [msg, ''];
+    return `<tr><td>${esc(stamp)}</td><td>${esc(act)}</td><td>${esc(det)}</td></tr>`;
+  });
+  $('#logText').innerHTML = rows.length
+    ? `<table class="log-table"><thead><tr><th>Tijdstip</th><th>Actie</th><th>Details</th></tr></thead><tbody>${rows.join('')}</tbody></table>`
+    : 'Nog geen logregels.';
+  logView.classList.remove('hidden');
+  $('#logText').scrollTop = 0;
+}
+$('#logClose').onclick = () => logView.classList.add('hidden');
+logView.addEventListener('click', e => { if (e.target === logView) logView.classList.add('hidden'); });
+
+let lastStatus = 'ok', savingSince = 0, statusTimer = null;
+const SAVING_MIN_MS = 400; // a save is often only a few ms: keep "saving" visible long enough to notice
 function setStatus(s) {
-  const dot = $('#dot');
-  dot.className = 'dot' + (s === 'saving' ? ' saving' : s === 'error' ? ' error' : '');
+  lastStatus = s;
+  clearTimeout(statusTimer);
+  if (s === 'saving') { if (!savingSince) savingSince = Date.now(); }
+  else if (s !== 'error' && savingSince) {
+    const left = SAVING_MIN_MS - (Date.now() - savingSince);
+    if (left > 0) { statusTimer = setTimeout(() => setStatus(lastStatus), left); return; }
+    savingSince = 0;
+  } else savingSince = 0;
+  const isOffline = !useLocalOnly && !!fileHandle && netState !== 'ok';
+  // error (red) > saving (yellow) > offline (yellow) > ok (green)
+  const vis = s === 'error' ? 'error' : s === 'saving' ? 'saving' : isOffline ? 'offline' : 'ok';
+  $('#dot').className = 'dot' + (vis === 'error' ? ' error' : vis === 'ok' ? '' : ' saving');
+  const btn = $('#dbstatus');
+  btn.classList.remove('st-saving', 'st-offline', 'st-error');
+  if (vis !== 'ok') btn.classList.add('st-' + vis);
   const name = useLocalOnly ? 'Browseropslag' : fileHandle ? fileHandle.name : 'Geen bestand';
-  $('#dbname').textContent = s === 'error' ? name + ' — opslaan mislukt' : name;
-  $('#dbstatus').title = s === 'saving' ? 'Opslaan…' : s === 'error' ? 'Opslaan mislukt – klik om opnieuw te verbinden' : 'Opgeslagen · klik om databestand te wijzigen';
+  $('#dbname').textContent = vis === 'error' ? name + ' — opslaan mislukt' : isOffline ? name + ' — offline, OneDrive synchroniseert later' : name;
+  btn.title = vis === 'saving' ? 'Opslaan…' : vis === 'error' ? 'Opslaan mislukt – klik om opnieuw te verbinden'
+    : vis === 'offline' ? 'Opgeslagen op je pc · OneDrive synchroniseert zodra je weer online bent' : 'Opgeslagen · klik om databestand te wijzigen';
 }
 
 async function loadFromHandle(h) {
+  // Write any pending log lines to the current file before switching
+  if (logTimer && commitLog() && fileHandle && !useLocalOnly) { dirty = true; await flush(); }
   const file = await h.getFile();
   const txt = await file.text();
   let data;
@@ -821,7 +1111,8 @@ async function loadFromHandle(h) {
   state = data;
   await idbSet('handle', h);
   if (!txt.trim()) { dirty = true; await flush(); }
-  try { localStorage.setItem(CACHE_KEY, JSON.stringify(state)); } catch {}
+  try { localStorage.removeItem(CACHE_KEY); } catch {} // file mode keeps no browser copy
+  resetLogSnap();
   render();
   setStatus('ok');
   hideConnect();
@@ -921,7 +1212,7 @@ $('#btnNew').onclick = () => { showNewChoice(true); $('#btnNewEmpty').focus(); }
 $('#newBack').onclick = () => { showNewChoice(false); $('#btnNew').focus(); };
 $('#btnNewEmpty').onclick = () => askOneDrive(() => createDbFile(JSON.stringify({ version: 1, lists: [] }, null, 2)));
 $('#btnNewTemplate').onclick = () => askOneDrive(() => createDbFile(JSON.stringify(templateState(), null, 2)));
-$('#btnLocal').onclick = () => { useLocalOnly = true; if (!state.lists.length) state = defaultState(); render(); save(); hideConnect(); };
+$('#btnLocal').onclick = () => { useLocalOnly = true; if (!state.lists.length) state = normalize(defaultState()); resetLogSnap(); render(); save(true); hideConnect(); };
 $('#connectClose').onclick = hideConnect;
 $('#dbstatus').onclick = async () => {
   if (fileHandle && !useLocalOnly) {
@@ -992,11 +1283,16 @@ $('#importFile').onchange = async e => {
 $('#importGo').onclick = () => {
   if (!pendingImport) return;
   try { localStorage.setItem('kanban-backup-before-import', JSON.stringify(state)); } catch {}
+  if (logTimer) commitLog();
+  const oldLog = state.log || [];
   state = normalize(pendingImport);
+  state.log = oldLog; // the log survives an import
+  addLogLine(`Trello-bord geïmporteerd: huidig bord vervangen (${state.lists.length} lijsten, ${cardCount(state)} kaarten)`);
+  resetLogSnap();
   pendingImport = null;
   $('#importConfirm').classList.add('hidden');
   render();
-  save();
+  save(true);
   hideConnect();
 };
 $('#importCancel').onclick = () => { pendingImport = null; $('#importConfirm').classList.add('hidden'); };
@@ -1381,7 +1677,8 @@ board.addEventListener('dragstart', e => {
     i ? board.querySelector(`.card-link[data-card="${c.id}"]`) : null,
     board.querySelector(`.card[data-card="${c.id}"]`),
   ]).filter(Boolean) : [card];
-  drag = { id: card.dataset.card, el: card, els, sep: card.classList.contains('sep'), link: null, hover: null, drop: null };
+  drag = { id: card.dataset.card, el: card, els, sep: card.classList.contains('sep'), link: null, hover: null, drop: null,
+           col: null, colTimer: 0, opened: [] }; // collapsed list being hovered / lists opened temporarily
   e.dataTransfer.effectAllowed = 'move';
   e.dataTransfer.setData('text/plain', drag.id);
   ph.style.height = els.reduce((n, el) => n + el.offsetHeight, 0) + 'px';
@@ -1426,6 +1723,7 @@ function setDropList(el) {
   drag.drop = el;
 }
 const LINK_ZONE = 28, LINK_ZONE_INSET = 6; // must match .card.link-hover::after
+const HOVER_OPEN_MS = 1500;
 function inLinkZone(card, x, y) {
   const r = card.getBoundingClientRect(), pad = 3;
   const right = r.right - LINK_ZONE_INSET, cy = r.top + r.height / 2;
@@ -1435,6 +1733,19 @@ board.addEventListener('dragover', e => {
   if (!drag) return;
   const list = e.target.closest('.list');
   autoScroll(e, list);
+  // Hovering a collapsed list for 1.5s opens it for this drag only (it collapses again on drop)
+  const colList = list?.classList.contains('collapsed') ? list : null;
+  if (drag.col !== colList) {
+    clearTimeout(drag.colTimer);
+    drag.col = colList;
+    if (colList) drag.colTimer = setTimeout(() => {
+      if (!drag || drag.col !== colList || !colList.classList.contains('collapsed')) return;
+      colList.classList.remove('collapsed');
+      drag.opened.push(colList);
+      drag.col = null;
+      setDropList(null);
+    }, HOVER_OPEN_MS);
+  }
   if (!list) { setDropList(null); return setLinkHover(null, null); }
   e.preventDefault();
   e.dataTransfer.dropEffect = 'move';
@@ -1494,18 +1805,28 @@ board.addEventListener('drop', e => {
 board.addEventListener('dragend', endDrag);
 
 /* ================= Drag lists by their header ================= */
-// The "space on the right" belongs to the position, not to the list: lists move, the gaps stay put.
-let listDrag = null;
+// "Extra ruimte rechts" separates groups of lists and stays with the lists that don't move:
+// - when the dragged list leaves, its gap stays put (handed to the list on its left);
+// - the other lists keep their gaps while you drag, nothing else shifts;
+// - dropped right next to a gap, the cursor decides: close to the list on the left = join that
+//   group as its last list (the gap moves to the right of the dropped list), else start the next group.
+let listDrag = null; // { id, el, base: Map(listId -> gap without the dragged list), prev, joined }
 function setSpaceClass(el, n) {
   el.classList.remove('space-1', 'space-2', 'space-3');
   if (n) el.classList.add('space-' + n);
 }
-function applySlotSpacing() {
-  const spaces = state.lists.map(l => l.spaceAfter || 0);
-  let i = 0;
+const GAP_PX = 48; // must match .space-1 margin
+function applyDragSpacing() {
+  const { base, prev, joined, el } = listDrag;
   for (const c of board.children) {
-    if (c === listPh || (c.classList.contains('list') && !c.classList.contains('list-dragging'))) setSpaceClass(c, spaces[i++]);
+    if (c === listPh) setSpaceClass(c, joined && prev ? base.get(prev.dataset.list) || 0 : 0);
+    else if (c.classList.contains('list') && c !== el) setSpaceClass(c, joined && c === prev ? 0 : base.get(c.dataset.list) || 0);
   }
+}
+function prevListOf(node) {
+  let p = node.previousElementSibling;
+  while (p && (!p.classList.contains('list') || p.classList.contains('list-dragging'))) p = p.previousElementSibling;
+  return p;
 }
 const listPh = document.createElement('div');
 listPh.className = 'list-ph';
@@ -1515,9 +1836,15 @@ board.addEventListener('dragstart', e => {
   if (head.contains(document.activeElement) && document.activeElement.matches('input')) return e.preventDefault(); // editing the title
   const el = head.closest('.list');
   closeComposers(true); closePop();
-  listDrag = { id: el.dataset.list, el };
+  const id = el.dataset.list, i = state.lists.findIndex(l => l.id === id);
+  const base = new Map(state.lists.map(l => [l.id, l.spaceAfter || 0]));
+  const own = base.get(id) || 0;
+  base.delete(id);
+  const prevId = state.lists[i - 1]?.id;
+  if (own && prevId && !base.get(prevId)) base.set(prevId, own);
+  listDrag = { id, el, base, prev: null, joined: false };
   e.dataTransfer.effectAllowed = 'move';
-  e.dataTransfer.setData('text/plain', listDrag.id);
+  e.dataTransfer.setData('text/plain', id);
   const r = el.getBoundingClientRect();
   e.dataTransfer.setDragImage(el, e.clientX - r.left, e.clientY - r.top);
   listPh.style.width = r.width + 'px';
@@ -1528,7 +1855,9 @@ board.addEventListener('dragstart', e => {
     closeListSearch();
     el.after(listPh);
     el.classList.add('list-dragging');
-    applySlotSpacing();
+    listDrag.prev = prevListOf(listPh);
+    listDrag.joined = !!(own && listDrag.prev); // starts out looking exactly like before
+    applyDragSpacing();
   });
 });
 board.addEventListener('dragover', e => {
@@ -1541,7 +1870,15 @@ board.addEventListener('dragover', e => {
     const r = l.getBoundingClientRect();
     if (e.clientX < r.left + r.width / 2) { before = l; break; }
   }
-  if (listPh.nextSibling !== before) { board.insertBefore(listPh, before); applySlotSpacing(); }
+  if (listPh.nextSibling !== before) board.insertBefore(listPh, before);
+  const prev = prevListOf(listPh);
+  const g = prev ? listDrag.base.get(prev.dataset.list) || 0 : 0;
+  // prev's right edge doesn't move whichever way we choose, so this doesn't flicker
+  const joined = !!g && e.clientX < prev.getBoundingClientRect().right + (listPh.offsetWidth + g * GAP_PX) / 2;
+  if (prev !== listDrag.prev || joined !== listDrag.joined) {
+    listDrag.prev = prev; listDrag.joined = joined;
+    applyDragSpacing();
+  }
 });
 board.addEventListener('drop', e => {
   if (!listDrag || !listPh.parentNode) return;
@@ -1551,15 +1888,19 @@ board.addEventListener('drop', e => {
     if (c === listPh) break;
     if (c.classList.contains('list') && !c.classList.contains('list-dragging')) index++;
   }
+  const { base, prev, joined } = listDrag;
   const l = findList(listDrag.id);
   endListDrag();
   if (!l) return;
-  const from = state.lists.indexOf(l);
-  if (from === index) return;
-  const spaces = state.lists.map(x => x.spaceAfter || 0);
-  state.lists.splice(from, 1);
+  const layout = () => state.lists.map(x => x.id + ':' + (x.spaceAfter || 0)).join();
+  const old = layout();
+  state.lists.splice(state.lists.indexOf(l), 1);
   state.lists.splice(index, 0, l);
-  state.lists.forEach((x, i) => { x.spaceAfter = spaces[i]; });
+  for (const x of state.lists) if (x !== l) x.spaceAfter = base.get(x.id) || 0;
+  l.spaceAfter = 0;
+  const p = joined && prev ? findList(prev.dataset.list) : null;
+  if (p) { l.spaceAfter = base.get(p.id) || 0; p.spaceAfter = 0; }
+  if (layout() === old) return;
   const x = board.scrollLeft;
   render(); board.scrollLeft = x; save();
 });
@@ -1583,6 +1924,9 @@ function endDrag() {
     drag.link?.classList.remove('link-target');
     drag.hover?.classList.remove('link-hover');
     drag.drop?.classList.remove('drop-target');
+    clearTimeout(drag.colTimer);
+    // Lists opened while hovering go back to collapsed (unless they were expanded meanwhile)
+    for (const el of drag.opened) if (findList(el.dataset.list)?.collapsed) el.classList.add('collapsed');
   }
   drag = null;
 }
@@ -2615,6 +2959,7 @@ function renderDash() {
     <section class="panel"><h3>Oudste open kaarten</h3>${oldHTML}</section>
     <section class="panel"><h3>Meest gebruikte woorden<small>in kaarttitels — klik om te zoeken</small></h3>${wordsHTML}</section>
     ${archHTML}
+    <div class="dash-foot"><button class="log-btn" data-dash="log">📜 Logoverzicht</button></div>
   </div>`;
 }
 
@@ -2631,6 +2976,7 @@ function toggleDash(show) {
   board.classList.toggle('hidden', show);
 }
 dash.addEventListener('click', e => {
+  if (e.target.closest('[data-dash="log"]')) return openLog();
   const li = e.target.closest('[data-card]');
   if (li) { toggleDash(false); focusCard(li.dataset.card); return; }
   const w = e.target.closest('[data-word]');
@@ -2662,10 +3008,14 @@ document.addEventListener('keydown', e => {
 
 /* ================= Init ================= */
 (async function init() {
-  try { const c = localStorage.getItem(CACHE_KEY); if (c) state = normalize(JSON.parse(c)); } catch {}
-  render(); // instant paint from cache while the file is being read
+  if (!('showOpenFilePicker' in window)) {
+    // Browser-only mode: localStorage is the only storage.
+    try { const c = localStorage.getItem(CACHE_KEY); if (c) state = normalize(JSON.parse(c)); } catch {}
+    resetLogSnap();
+    render(); setStatus('ok'); showConnect('first'); return;
+  }
+  render();
   setStatus('ok');
-  if (!('showOpenFilePicker' in window)) { showConnect('first'); return; }
   let h = null;
   try { h = await idbGet('handle'); } catch {}
   if (!h) { showConnect('first'); return; }
