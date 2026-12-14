@@ -134,6 +134,10 @@
     flex: none; align-self: stretch; max-height: 100%; border-radius: var(--radius);
     background: #8c9bab1f; box-shadow: inset 0 0 0 2px var(--primary);
   }
+  /* "Horizontale breedte": 2×, 3× or 4× the normal list width (ignored while collapsed) */
+  .list.w-2 { width: 544px; }
+  .list.w-3 { width: 816px; }
+  .list.w-4 { width: 1088px; }
   .list.collapsed { width: 44px; cursor: pointer; }
   .list.collapsed:hover { filter: brightness(1.12); }
   .list.collapsed .cards, .list.collapsed .list-foot, .list.collapsed .list-search, .list.collapsed .icon-btn { display: none; }
@@ -278,6 +282,7 @@
   .list.space-2, .list-ph.space-2 { margin-right: 96px; }
   .list.space-3, .list-ph.space-3 { margin-right: 144px; }
   .space-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--text); }
+  .space-row + .space-row { margin-top: 6px; }
   .space-opts { display: inline-flex; gap: 2px; padding: 2px; border-radius: 6px; background: #8c9bab1f; }
   .space-opt { min-width: 28px; padding: 3px 8px; border-radius: 4px; font-size: 12px; font-weight: 600; color: var(--text); }
   .space-opt:hover { background: var(--subtle-hover); }
@@ -780,7 +785,7 @@ function normalize(s) {
   s.version = 1;
   s.log = Array.isArray(s.log) ? s.log.filter(x => typeof x === 'string') : [];
   for (const l of s.lists) {
-    l.id ||= uid(); l.title ??= 'Lijst'; l.color ??= null; l.moveTarget = !!l.moveTarget; l.spaceAfter = l.spaceAfter === true ? 1 : Math.max(0, Math.min(3, Math.round(+l.spaceAfter) || 0)); l.collapsed = !!l.collapsed;
+    l.id ||= uid(); l.title ??= 'Lijst'; l.color ??= null; l.moveTarget = !!l.moveTarget; l.spaceAfter = l.spaceAfter === true ? 1 : Math.max(0, Math.min(3, Math.round(+l.spaceAfter) || 0)); l.width = Math.max(1, Math.min(4, Math.round(+l.width) || 1)); l.collapsed = !!l.collapsed;
     l.cards = Array.isArray(l.cards) ? l.cards : [];
     for (const c of l.cards) {
       c.id ||= uid(); c.text ??= ''; c.desc ??= ''; c.color ??= null; c.createdAt ||= new Date().toISOString();
@@ -959,7 +964,7 @@ let logSnap = null, logTimer = null;
 function snapState(s) {
   const lists = [], cards = new Map();
   s.lists.forEach(l => {
-    lists.push({ id: l.id, title: l.title, color: l.color || null, space: l.spaceAfter || 0, col: !!l.collapsed, mt: !!l.moveTarget });
+    lists.push({ id: l.id, title: l.title, color: l.color || null, space: l.spaceAfter || 0, w: l.width || 1, col: !!l.collapsed, mt: !!l.moveTarget });
     l.cards.forEach((c, i) => cards.set(c.id, { list: l.id, i, text: c.text || '', desc: c.desc || '', color: c.color || null, linked: !!c.linked, sep: c.type === 'separator' }));
   });
   return { lists, cards };
@@ -1000,6 +1005,7 @@ function diffSnaps(a, b) {
     if (o.title !== l.title) out.push(`Lijst hernoemd: ${oneLine(o.title, 50)} → ${oneLine(l.title, 50)}`);
     if (o.color !== l.color) out.push(`Lijstkleur gewijzigd: ${lt(l.id)} (${o.color || 'standaard'} → ${l.color || 'standaard'})`);
     if (o.space !== l.space) out.push(`Extra ruimte rechts gewijzigd: ${lt(l.id)} (${o.space} → ${l.space})`);
+    if ((o.w || 1) !== (l.w || 1)) out.push(`Horizontale breedte gewijzigd: ${lt(l.id)} (${o.w || 1} → ${l.w || 1})`);
     if (o.col !== l.col) out.push(`Lijst ${l.col ? 'ingeklapt' : 'uitgeklapt'}: ${lt(l.id)}`);
     if (o.mt !== l.mt) out.push(`"Verplaats naar" ${l.mt ? 'aangezet' : 'uitgezet'} voor lijst ${lt(l.id)}`);
   }
@@ -1319,7 +1325,7 @@ const SEARCH_ICON = '<svg viewBox="0 0 24 24" width="16" height="16"><path fill=
 const COLLAPSE_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l6 6-6 6M20 6l-6 6 6 6"/></svg>';
 function listHTML(l) {
   const style = l.color ? ` style="--list-bg:${l.color};--list-fg:${fgFor(l.color)}"` : '';
-  return `<section class="list${l.spaceAfter ? ` space-${l.spaceAfter}` : ''}${l.collapsed ? ' collapsed' : ''}" data-list="${l.id}"${style}>
+  return `<section class="list${l.spaceAfter ? ` space-${l.spaceAfter}` : ''}${l.width > 1 ? ` w-${l.width}` : ''}${l.collapsed ? ' collapsed' : ''}" data-list="${l.id}"${style}>
     <header class="list-head" draggable="true">
       <h2 class="list-title" data-act="edit-title">${esc(l.title)}</h2>
       <span class="count" title="Aantal kaarten">${l.cards.length}</span>
@@ -1989,6 +1995,8 @@ function openListMenu(listId, btn) {
     <div class="pop-sec">Indeling</div>
     <div class="space-row">Extra ruimte rechts <span class="space-opts">${[0, 1, 2, 3].map(n =>
       `<button class="space-opt${l.spaceAfter === n ? ' sel' : ''}" data-pop="space" data-space="${n}">${n || 'Geen'}</button>`).join('')}</span></div>
+    <div class="space-row">Horizontale breedte <span class="space-opts">${[1, 2, 3, 4].map(n =>
+      `<button class="space-opt width-opt${(l.width || 1) === n ? ' sel' : ''}" data-pop="width" data-width="${n}">${n}</button>`).join('')}</span></div>
     <div class="pop-sec"></div>
     <button class="pop-item danger" data-pop="delete">Lijst verwijderen${l.cards.length ? ` (${l.cards.length} kaarten)` : ''}</button>`;
   pop.classList.remove('hidden');
@@ -2028,6 +2036,7 @@ pop.addEventListener('click', e => {
       return;
     case 'color': return setListColor(listId, b.dataset.color);
     case 'space': return setListSpace(listId, +b.dataset.space);
+    case 'width': return setListWidth(listId, +b.dataset.width);
     case 'left': case 'right': {
       const i = state.lists.indexOf(l), j = b.dataset.pop === 'left' ? i - 1 : i + 1;
       [state.lists[i], state.lists[j]] = [state.lists[j], state.lists[i]];
@@ -2050,7 +2059,15 @@ function setListSpace(listId, n) {
   el?.classList.remove(`space-${l.spaceAfter}`);
   l.spaceAfter = n;
   if (n) el?.classList.add(`space-${n}`);
-  pop.querySelectorAll('.space-opt').forEach(b => b.classList.toggle('sel', +b.dataset.space === n));
+  pop.querySelectorAll('.space-opt[data-space]').forEach(b => b.classList.toggle('sel', +b.dataset.space === n));
+  save();
+}
+function setListWidth(listId, n) {
+  const l = findList(listId), el = listEl(listId); if (!l) return;
+  l.width = n;
+  el?.classList.remove('w-2', 'w-3', 'w-4');
+  if (n > 1) el?.classList.add('w-' + n);
+  pop.querySelectorAll('.width-opt').forEach(b => b.classList.toggle('sel', +b.dataset.width === n));
   save();
 }
 pop.addEventListener('input', e => { if (e.target.dataset.pop === 'custom') setListColor(popList, e.target.value); });
