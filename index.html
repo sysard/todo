@@ -101,6 +101,8 @@
   .dbstatus.st-saving:hover, .dbstatus.st-offline:hover { background: #e2b203; }
   .dbstatus.st-error:hover { background: #e2483d; }
   .dbstatus[class*="st-"] .dot { box-shadow: 0 0 0 1.5px #172b4d; }
+  .upd-pill { white-space: nowrap; font-size: 13px; padding: 6px 10px; border-radius: 8px; background: #579dff; color: #172b4d; font-weight: 600; }
+  .upd-pill:hover { background: #85b8ff; }
 
   /* ---------- Board ---------- */
   .board {
@@ -557,12 +559,13 @@
 <body>
 
 <header class="topbar">
-  <div class="brand">Commandocentrum<span class="version">v2026.12.14.1</span></div>
+  <div class="brand">Commandocentrum<span class="version">v2026.12.14.2</span></div>
   <div class="search">
     <input id="search" type="text" placeholder="Zoek kaarten…  ( / )" autocomplete="off">
     <svg viewBox="0 0 24 24"><path d="M10 2a8 8 0 0 1 6.32 12.9l5.39 5.4-1.41 1.4-5.4-5.39A8 8 0 1 1 10 2zm0 2a6 6 0 1 0 0 12 6 6 0 0 0 0-12z"/></svg>
     <div id="results" class="results hidden"></div>
   </div>
+  <button id="updPill" class="upd-pill hidden" title="Er is een nieuwe versie van de app beschikbaar">Nieuwe versie — klik om te vernieuwen</button>
   <button id="dbstatus" class="dbstatus" title="Databestand wijzigen">
     <span id="dot" class="dot"></span><span id="dbname">Geen bestand</span>
   </button>
@@ -3023,8 +3026,79 @@ document.addEventListener('keydown', e => {
   if (!typing && (e.key === '/' || (e.key === 'f' && (e.ctrlKey || e.metaKey)))) { e.preventDefault(); search.focus(); search.select(); }
 });
 
+/* ================= Auto-update ================= */
+// There is no service worker, so the installed Edge app can show an old copy of this page
+// (HTTP cache, or a window brought back by startup boost). Compare the Last-Modified time of the
+// running page with the server's copy: on startup, when the window comes back, and every hour.
+// Reload only when nothing is unsaved and the user is not in the middle of something.
+const UPDATE_EVERY = 60 * 60 * 1000;     // check at least once per hour
+const UPDATE_MIN_GAP = 5 * 60 * 1000;    // focus/visibility checks: at most once per 5 min
+const UPDATE_IDLE = 2 * 60 * 1000;       // visible window: reload only after 2 min without input
+const RELOAD_GUARD = 2 * 60 * 1000;      // never auto-reload twice within 2 min (no loops)
+const pageModified = Date.parse(document.lastModified) || Date.now(); // no header → "now" → never newer
+let updatePending = false, updateBusy = false, updateLastCheck = 0, lastActivity = Date.now();
+
+async function serverIsNewer() {
+  if (!/^https?:$/.test(location.protocol)) return false;
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 5000);
+  try {
+    const r = await fetch(location.pathname, { method: 'HEAD', cache: 'no-store', signal: ctl.signal });
+    const lm = r.ok ? Date.parse(r.headers.get('Last-Modified')) : NaN;
+    return lm - pageModified > 5000;
+  } catch { return false; }
+  finally { clearTimeout(t); }
+}
+const reloadAllowed = () => Date.now() - (+sessionStorage.getItem('upd-reload') || 0) > RELOAD_GUARD;
+function doReload() { try { sessionStorage.setItem('upd-reload', String(Date.now())); } catch {} location.reload(); }
+const shown = sel => !$(sel).classList.contains('hidden');
+function appBusy() {
+  if (dirty || saving || saveFailedAt || logTimer || drag) return true;
+  if (shown('#cardModal') || shown('#pop') || ctxCard || shown('#connect') || shown('#oneDrive')) return true;
+  const a = document.activeElement;
+  return !!a && (a.matches('input, textarea, select') || a.isContentEditable);
+}
+function tryReload() {
+  if (!updatePending) return;
+  if (logTimer && commitLog()) save(true, true); // write pending log lines first; retried later
+  if (appBusy() || !reloadAllowed()) return;
+  if (!document.hidden && Date.now() - lastActivity < UPDATE_IDLE) return;
+  doReload();
+}
+async function checkUpdate(force) {
+  if (updatePending) return tryReload();
+  if (updateBusy || (!force && Date.now() - updateLastCheck < UPDATE_MIN_GAP)) return;
+  updateBusy = true; updateLastCheck = Date.now();
+  const newer = await serverIsNewer();
+  updateBusy = false;
+  if (!newer) return;
+  updatePending = true;
+  $('#updPill').classList.remove('hidden');
+  tryReload();
+}
+for (const ev of ['pointerdown', 'keydown', 'wheel']) addEventListener(ev, () => { lastActivity = Date.now(); }, { capture: true, passive: true });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { if (updatePending) setTimeout(tryReload, 1500); } // after the hidden-save above
+  else checkUpdate(false);
+});
+addEventListener('focus', () => checkUpdate(false));
+setInterval(() => checkUpdate(true), UPDATE_EVERY);
+setInterval(tryReload, 30 * 1000);
+// Pill: update now. Save first; never reload over unsaved changes.
+$('#updPill').onclick = async () => {
+  if (logTimer && commitLog()) save(true, true);
+  const until = Date.now() + 10000;
+  while ((dirty || saving) && !saveFailedAt && Date.now() < until) await new Promise(r => setTimeout(r, 100));
+  if (!dirty && !saving && !saveFailedAt) doReload();
+};
+
 /* ================= Init ================= */
 (async function init() {
+  // Opened an outdated copy? Load the latest version before connecting to the data file.
+  updateLastCheck = Date.now();
+  if (await serverIsNewer()) {
+    if (reloadAllowed()) return doReload();
+    updatePending = true; $('#updPill').classList.remove('hidden');
+  }
   if (!('showOpenFilePicker' in window)) {
     // Browser-only mode: localStorage is the only storage.
     try { const c = localStorage.getItem(CACHE_KEY); if (c) state = normalize(JSON.parse(c)); } catch {}
